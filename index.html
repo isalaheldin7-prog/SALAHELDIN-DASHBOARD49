@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Trading Journal</title>
+
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<style>
+:root{
+ --bg:#0f172a; --card:#111827; --side:#020617;
+ --accent:#22c55e; --text:#e5e7eb; --muted:#94a3b8;
+}
+*{box-sizing:border-box}
+body{margin:0;font-family:Cairo;background:var(--bg);color:var(--text)}
+.hidden{display:none}
+
+/* Top bar */
+.top{
+ background:#020617;padding:12px;display:flex;align-items:center
+}
+.menu-btn{font-size:22px;cursor:pointer}
+
+/* Sidebar */
+.sidebar{
+ position:fixed;top:0;right:-260px;width:260px;height:100%;
+ background:var(--side);padding:20px;transition:.3s;z-index:9
+}
+.sidebar.show{right:0}
+.sidebar h3{margin-top:0}
+.sidebar button{
+ width:100%;margin:6px 0;padding:10px;
+ background:#111827;border:none;color:var(--text);
+ border-radius:6px;cursor:pointer;text-align:right
+}
+.sidebar button:hover{background:#1f2937}
+
+/* Main */
+.main{padding:15px}
+.card{background:var(--card);padding:15px;border-radius:12px;margin-bottom:15px}
+
+/* Dashboard cards */
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.cards h2{margin:0;color:var(--accent)}
+
+/* Table */
+table{width:100%;border-collapse:collapse}
+th,td{padding:8px;text-align:center;font-size:13px}
+th{background:#020617}
+tr:nth-child(even){background:#020617}
+
+/* Form */
+.form{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px}
+.form input{padding:8px;border-radius:6px;border:none}
+.form button{
+ grid-column:1/-1;background:var(--accent);
+ border:none;padding:10px;border-radius:8px;font-weight:bold
+}
+
+/* Calendar */
+.calendar{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
+.day{background:#020617;padding:8px;border-radius:6px;font-size:11px}
+.win{background:#14532d}
+.loss{background:#7f1d1d}
+</style>
+</head>
+
+<body>
+
+<div class="top">
+ <span class="menu-btn" onclick="toggleMenu()">☰</span>
+</div>
+
+<!-- Sidebar -->
+<div class="sidebar" id="sidebar">
+ <h3>📊 القائمة</h3>
+ <button onclick="show('dashboard')">Dashboard</button>
+ <button onclick="show('add')">Add Trade</button>
+ <button onclick="show('log')">Trade Log</button>
+ <button onclick="show('chart')">Chart</button>
+ <button onclick="show('calendar')">Calendar</button>
+ <button onclick="show('settings')">Settings</button>
+</div>
+
+<div class="main">
+
+<!-- Dashboard -->
+<div id="dashboard" class="page">
+ <div class="cards">
+  <div class="card"><small>Net PnL</small><h2 id="net">0</h2></div>
+  <div class="card"><small>Total Trades</small><h2 id="count">0</h2></div>
+  <div class="card"><small>Winrate</small><h2 id="win">0%</h2></div>
+  <div class="card"><small>Avg R:R</small><h2 id="rr">0</h2></div>
+ </div>
+</div>
+
+<!-- Add Trade -->
+<div id="add" class="page hidden card">
+ <h3>➕ Add Trade</h3>
+ <div class="form">
+  <input type="date" id="date">
+  <input placeholder="Market" id="market">
+  <input placeholder="Session" id="session">
+  <input placeholder="Strategy" id="strategy">
+  <input type="number" placeholder="Entry" id="entry">
+  <input type="number" placeholder="Stop" id="stop">
+  <input type="number" placeholder="Exit" id="exit">
+  <input type="number" placeholder="PnL" id="pnl">
+  <button onclick="addTrade()">Add</button>
+ </div>
+</div>
+
+<!-- Trade Log -->
+<div id="log" class="page hidden card">
+ <h3>📝 Trade Log</h3>
+ <table>
+ <thead>
+ <tr><th>Date</th><th>Market</th><th>Strategy</th><th>PnL</th><th>R:R</th></tr>
+ </thead>
+ <tbody id="tbody"></tbody>
+ </table>
+</div>
+
+<!-- Chart -->
+<div id="chart" class="page hidden card">
+ <h3>📈 Equity Curve</h3>
+ <canvas id="equity"></canvas>
+</div>
+
+<!-- Calendar -->
+<div id="calendar" class="page hidden card">
+ <h3>📅 Calendar</h3>
+ <div class="calendar" id="cal"></div>
+</div>
+
+<!-- Settings -->
+<div id="settings" class="page hidden card">
+ <h3>⚙ Settings</h3>
+ <button onclick="resetData()">🗑 Reset All Data</button>
+</div>
+
+</div>
+
+<script>
+let trades = JSON.parse(localStorage.getItem("trades")) || [];
+let chart;
+
+function toggleMenu(){
+ document.getElementById("sidebar").classList.toggle("show");
+}
+
+function show(id){
+ document.querySelectorAll(".page").forEach(p=>p.classList.add("hidden"));
+ document.getElementById(id).classList.remove("hidden");
+ toggleMenu();
+}
+
+function rr(e,s,x){
+ let r=Math.abs(e-s);
+ return r? (Math.abs(x-e)/r).toFixed(2):0;
+}
+
+function addTrade(){
+ trades.push({
+  date:date.value,market:market.value,strategy:strategy.value,
+  entry:+entry.value,stop:+stop.value,exit:+exit.value,pnl:+pnl.value
+ });
+ localStorage.setItem("trades",JSON.stringify(trades));
+ render();
+ show("dashboard");
+}
+
+function render(){
+ let net=0,w=0,sum=0;
+ tbody.innerHTML="";
+ cal.innerHTML="";
+ let equity=[];let acc=0;
+
+ trades.forEach(t=>{
+  let R=rr(t.entry,t.stop,t.exit);
+  net+=t.pnl;acc+=t.pnl;equity.push(acc);
+  sum+=+R;if(t.pnl>0)w++;
+  tbody.innerHTML+=`<tr><td>${t.date}</td><td>${t.market}</td><td>${t.strategy}</td><td>${t.pnl}</td><td>${R}</td></tr>`;
+  cal.innerHTML+=`<div class="day ${t.pnl>=0?'win':'loss'}">${t.date}<br>${t.pnl}</div>`;
+ });
+
+ net.innerText=net;
+ count.innerText=trades.length;
+ win.innerText=trades.length?((w/trades.length)*100).toFixed(1)+"%":"0%";
+ rr.innerText=trades.length?(sum/trades.length).toFixed(2):0;
+
+ if(chart)chart.destroy();
+ chart=new Chart(equity.getContext("2d"),{
+  type:"line",
+  data:{labels:equity.map((_,i)=>i+1),datasets:[{data:equity,borderColor:"#22c55e"}]},
+  options:{plugins:{legend:{display:false}}}
+ });
+}
+
+function resetData(){
+ if(confirm("مسح كل البيانات؟")){
+  trades=[];localStorage.clear();render();
+ }
+}
+
+render();
+</script>
+
+</body>
+</html>
